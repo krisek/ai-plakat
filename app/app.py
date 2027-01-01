@@ -19,6 +19,10 @@ from jinja2 import Environment, FileSystemLoader, Template
 from PIL import Image
 from slugify import slugify
 
+from gitpr import open_pr
+import evang
+import youtube
+
 
 # Create a basic logger that prints to stdout.
 # Adjust the level to DEBUG if you want even more detail.
@@ -379,43 +383,23 @@ banner: {{ banner_path }}
     md_path.write_text(md, encoding="utf-8")
 
     # --------------------------------------------------------------
-    # Git handling – run only if DEST_ROOT is a Git repository
+    # Open a pull request with the new post and image
     # --------------------------------------------------------------
-    def _run_git(cmd: list[str]) -> subprocess.CompletedProcess:
-        """Run a git command inside DEST_ROOT, raise on failure."""
-        return subprocess.run(
-            cmd,
-            cwd=str(DEST_ROOT),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=True,
-        )
-
+    pr_url = None
     try:
-        # Check for a .git folder (quick repo detection)
-        if (DEST_ROOT / ".git").exists():
-            # Stage the new/changed files
-            _run_git(["git", "add", str(md_path.relative_to(DEST_ROOT))])
-            _run_git(["git", "add", str(final_image_path.relative_to(DEST_ROOT))])
-
-            # Commit – use a generic message that includes the title
-            commit_msg = f"Add post: {title}"
-            _run_git(["git", "commit", "-m", commit_msg])
-
-            # Pull with rebase (force‑rebase to avoid conflicts)
-            _run_git(["git", "pull", "--rebase", "--autostash"])
-
-            # Push the new commit
-            _run_git(["git", "push"])
-    except subprocess.CalledProcessError as exc:
-        # Log the failure but do not abort the request – the post is still created
-        logger.error(
-            "Git operation failed: %s\nstdout: %s\nstderr: %s",
-            exc.cmd,
-            exc.stdout,
-            exc.stderr,
+        pr_url = open_pr(
+            branch_prefix=f"plakat/{date_str}-{safe_title}",
+            files={
+                str(md_path.relative_to(DEST_ROOT)): md_path.read_text(encoding="utf-8"),
+                str(final_image_path.relative_to(DEST_ROOT)): final_image_path.read_bytes(),
+            },
+            commit_msg=f"Add post: {title}",
+            pr_title=f"Plakát: {title}",
+            pr_body="Automatikusan létrehozta a plakat feltöltő.",
         )
+    except Exception as exc:
+        logger.error("PR creation failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"A fájl elkészült, de a PR nem jött létre: {exc}")
 
     # Cleanup temp folder
     if temp_path.parent == Path("tmp"):
@@ -430,6 +414,122 @@ banner: {{ banner_path }}
     )
 
 # ----------------------------------------------------------------------
+# ----------------------------------------------------------------------
+# YouTube live broadcast + Hugo yt post
+# ----------------------------------------------------------------------
+@app.get("/api/sunday")
+def api_sunday(date: str):
+    """Prefill data for the creation form, looked up from evangelikus.hu."""
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
+    try:
+        return JSONResponse(evang.lookup(date))
+    except Exception as exc:
+        logger.warning("evangelikus lookup failed: %s", exc)
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.post("/yt/create", response_class=HTMLResponse)
+async def yt_create(
+    title: str = Form(...),
+    datetime_str: str = Form(...),
+    description: str = Form(""),
+    alapige: str = Form(""),
+    lekcio: str = Form(""),
+    koszontes: str = Form(""),
+    zsoltar: str = Form(""),
+    lelkesz: str = Form(""),
+    cover: UploadFile | None = File(None),
+):
+    try:
+        start = datetime.fromisoformat(datetime_str)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid datetime (YYYY-MM-DDTHH:MM)")
+
+    cover_bytes = None
+    cover_ext = ".jpg"
+    if cover and cover.filename:
+        cover_bytes = await cover.read()
+        cover_ext = Path(cover.filename).suffix.lower() or ".jpg"
+        if cover_ext == ".pdf":
+            tmp = Path("tmp")
+            tmp.mkdir(exist_ok=True)
+            p = tmp / f"cover_{int(datetime.now().timestamp())}.pdf"
+            p.write_bytes(cover_bytes)
+            cover_bytes = convert_pdf_to_jpg(p).read_bytes()
+            cover_ext = ".jpg"
+
+    # 1) YouTube broadcast
+    try:
+        bc = youtube.create_broadcast(
+            title=title,
+            description=description,
+            start=start,
+            thumb=cover_bytes,
+            thumb_mime="image/png" if cover_ext == ".png" else "image/jpeg",
+        )
+    except Exception as exc:
+        logger.exception("YouTube create failed")
+        raise HTTPException(status_code=502, detail=f"YouTube hiba: {exc}")
+
+    yt_id = bc["id"]
+
+    # 2) Hugo yt post, same format as the existing posts
+    hour_key = start.strftime("%Y%m%d%H")
+    offset = "+01:00" if start.month < 4 or start.month > 10 else "+02:00"
+    base = start.replace(second=0, microsecond=0)
+    promoted_from = (base - timedelta(days=4)).isoformat()
+    promoted_until = (base + timedelta(days=3)).isoformat()
+    md = (
+        "---\n"
+        f"title: {title}\n"
+        f"date: '{start.strftime('%Y-%m-%d')}T{start.strftime('%H:%M')}:00.00000{offset}'\n"
+        f"promotedFrom: '{promoted_from}'\n"
+        f"promotedUntil: '{promoted_until}'\n"
+        f"publishDate: '{promoted_from}'\n"
+        "tags:\n- online\ncategories:\n- online\n"
+        f"yt_id: {yt_id}\n"
+        "layout: yt\n"
+        f"alapige: '{alapige}'\n"
+        f"lekcio: '{lekcio}'\n"
+        f"koszontes: '{koszontes}'\n"
+        f"zsoltar: '{zsoltar}'\n"
+        f"lelkesz: '{lelkesz}'\n"
+        "---\n"
+        f"{description}\n"
+    )
+    files = {f"content/blog/yt/{hour_key}.md": md}
+    if cover_bytes:
+        files[f"static/img/yt/{hour_key}{cover_ext}"] = cover_bytes
+
+    # 3) Pull request
+    try:
+        pr_url = open_pr(
+            branch_prefix=f"yt/{hour_key}",
+            files=files,
+            commit_msg=f"Add stream: {title}",
+            pr_title=f"Youtube közvetítés: {title}",
+            pr_body=f"YouTube broadcast: https://youtu.be/{yt_id}",
+        )
+    except Exception as exc:
+        logger.error("PR failed after YouTube create (yt_id=%s): %s", yt_id, exc)
+        return HTMLResponse(
+            "<h3>YouTube közvetítés létrejött, de a PR nem</h3>"
+            f"<p>yt_id: <code>{yt_id}</code> – <a href='{bc['url']}'>{bc['url']}</a></p>"
+            f"<p>{exc}</p>",
+            status_code=502,
+        )
+
+    return HTMLResponse(
+        "<h3>Kész</h3>"
+        f"<p>YouTube: <a href='{bc['url']}'>{bc['url']}</a> (yt_id: <code>{yt_id}</code>)</p>"
+        f"<p>Pull request: <a href='{pr_url}'>{pr_url}</a></p>"
+    )
+
+
+
 # Serve static assets (optional)
 # ----------------------------------------------------------------------
 app.mount("/static", StaticFiles(directory="static"), name="static")

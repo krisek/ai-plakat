@@ -8,17 +8,93 @@
 </head>
 <body class="p-4">
 
-  <h2 class="mb-4">Fájl feltöltése</h2>
+  <h2 class="mb-3">Plakát a honlapra</h2>
+  <form action="/upload" method="post" enctype="multipart/form-data">
+    <div class="mb-3">
+      <label class="form-label">Kép / PDF</label>
+      <input class="form-control" type="file" name="file" required>
+    </div>
+    <button type="submit" class="btn btn-primary">Feltöltés</button>
+  </form>
 
-  <!--  Only the file selector and a submit button -->
-<form action="/upload" method="post" enctype="multipart/form-data">
-  <div class="mb-3">
-    <label class="form-label">Kép / PDF</label>
-    <input class="form-control" type="file" name="file" required>
-    <!--  ← changed from “upload” to “file” -->
-  </div>
+  <hr class="my-5">
 
-  <button type="submit" class="btn btn-primary">Feltöltés</button>
-</form>
+  <h2 class="mb-3">Youtube közvetítés létrehozása</h2>
+  <form id="ytform" action="/yt/create" method="post" enctype="multipart/form-data" class="col-lg-8">
+    <div class="mb-3">
+      <label class="form-label">Borítókép</label>
+      <input class="form-control" type="file" name="cover" accept="image/*,.pdf">
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Dátum és idő</label>
+      <input id="dt" type="datetime-local" class="form-control" name="datetime_str" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Cím</label>
+      <input id="title" class="form-control" name="title" value="Istentisztelet" required>
+      <div id="lookup-status" class="form-text"></div>
+    </div>
+    <div class="row">
+      <div class="col-md-6 mb-3"><label class="form-label">Alapige</label>
+        <input id="alapige" class="form-control" name="alapige"></div>
+      <div class="col-md-6 mb-3"><label class="form-label">Lekció</label>
+        <input id="lekcio" class="form-control" name="lekcio"></div>
+      <div class="col-md-6 mb-3"><label class="form-label">Köszöntés</label>
+        <input id="koszontes" class="form-control" name="koszontes"></div>
+      <div class="col-md-6 mb-3"><label class="form-label">Zsoltár</label>
+        <input id="zsoltar" class="form-control" name="zsoltar"></div>
+      <div class="col-md-6 mb-3"><label class="form-label">Igehirdető</label>
+        <input class="form-control" name="lelkesz"></div>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Leírás</label>
+      <textarea class="form-control" name="description" rows="8">Kedves Testvérek!
+
+Örömmel köszöntjük a közvetítést nézőket! Kérjük, írjátok meg a kommentekben, honnan csatlakoztok, és ha van imakérésetek, azt is osszátok meg velünk.
+
+Istentisztelet a Budavári Evangélikus Gyülekezetben.</textarea>
+    </div>
+    <button type="submit" class="btn btn-primary">Közvetítés létrehozása</button>
+  </form>
+
+  <hr class="my-5">
+
+  <h2 class="mb-3">Közvetítések</h2>
+  <div class="text-muted">Hamarosan: az elmúlt 2 hét és a közelgő közvetítések listája.</div>
+
+<script>
+  // Default the date to the next Sunday 11:00 (local time).
+  (function () {
+    const dt = document.getElementById('dt');
+    const d = new Date();
+    d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7));
+    d.setHours(11, 0, 0, 0);
+    const p = n => String(n).padStart(2, '0');
+    dt.value = `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T11:00`;
+  })();
+
+  // Prefill the form from evangelikus.hu when the date changes.
+  const dtInput = document.getElementById('dt');
+  const status = document.getElementById('lookup-status');
+  async function lookup() {
+    const date = dtInput.value.slice(0, 10);
+    if (!date) return;
+    status.textContent = 'Lelkiétalap lekérése…';
+    try {
+      const r = await fetch(`/api/sunday?date=${date}`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      if (data.title) document.getElementById('title').value = 'Istentisztelet – ' + data.title;
+      for (const k of ['alapige', 'lekcio', 'koszontes', 'zsoltar']) {
+        document.getElementById(k).value = data[k] || '';
+      }
+      status.textContent = data.title ? 'Adatok betöltve evangelikus.hu-ról.' : 'Nincs találat erre a napra.';
+    } catch (e) {
+      status.textContent = 'Nem sikerült lekérni az adatokat: ' + e.message;
+    }
+  }
+  dtInput.addEventListener('change', lookup);
+  lookup();
+</script>
 </body>
 </html>
