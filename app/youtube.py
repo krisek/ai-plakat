@@ -61,3 +61,33 @@ def create_broadcast(title: str, description: str, start: datetime,
         ).execute()
 
     return {"id": vid, "url": f"https://youtu.be/{vid}"}
+
+
+def list_broadcasts(since: datetime) -> list[dict]:
+    """Channel broadcasts scheduled at or after *since*, oldest first.
+
+    Returns dicts with id, title, start (ISO, UTC) and lifecycle status.
+    """
+    yt = _service()
+    items, token = [], None
+    while True:
+        resp = yt.liveBroadcasts().list(
+            part="snippet,status",
+            mine=True,
+            maxResults=50,
+            pageToken=token,
+        ).execute()
+        for b in resp.get("items", []):
+            start = b.get("snippet", {}).get("scheduledStartTime", "")
+            if start and datetime.fromisoformat(start.replace("Z", "+00:00")) >= since:
+                items.append({
+                    "id": b["id"],
+                    "title": b["snippet"].get("title", ""),
+                    "start": start,
+                    "lifecycle": b.get("status", {}).get("lifeCycleStatus", ""),
+                })
+        token = resp.get("nextPageToken")
+        if not token:
+            break
+    return sorted(items, key=lambda x: x["start"])
+

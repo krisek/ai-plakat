@@ -84,3 +84,32 @@ def open_pr(branch_prefix: str, files: dict, commit_msg: str,
         subprocess.run(["git", "worktree", "remove", "--force", str(worktree)],
                        cwd=str(REPO_DIR), capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def list_pull_requests() -> list[dict]:
+    """All PRs (open and closed) in the site repo, with state and body.
+
+    Each item: {url, state, merged, body}. state is 'open' or 'closed'.
+    """
+    token = _github_token()
+    if not token:
+        raise RuntimeError("no GitHub token (GITHUB_TOKEN or /web/.git-credentials)")
+    out, page = [], 1
+    while True:
+        resp = requests.get(
+            f"https://api.github.com/repos/{GITHUB_REPO}/pulls",
+            params={"state": "all", "per_page": 100, "page": page},
+            headers={"Authorization": f"Bearer {token}",
+                     "Accept": "application/vnd.github+json"},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        batch = resp.json()
+        out += [{"url": p["html_url"], "state": p["state"],
+                 "merged": p.get("merged_at") is not None,
+                 "body": p.get("body") or ""} for p in batch]
+        if len(batch) < 100:
+            break
+        page += 1
+    return out
+

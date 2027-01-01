@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -19,7 +19,7 @@ from jinja2 import Environment, FileSystemLoader, Template
 from PIL import Image
 from slugify import slugify
 
-from gitpr import open_pr
+from gitpr import open_pr, list_pull_requests
 import evang
 import youtube
 
@@ -528,6 +528,28 @@ async def yt_create(
         f"<p>Pull request: <a href='{pr_url}'>{pr_url}</a></p>"
     )
 
+
+
+@app.get("/yt/list")
+def yt_list():
+    """Broadcasts from two weeks ago onward, each joined to its PR status by yt_id."""
+    since = datetime.now(timezone.utc) - timedelta(days=14)
+    try:
+        broadcasts = youtube.list_broadcasts(since)
+        prs = list_pull_requests()
+    except Exception as exc:
+        logger.warning("yt list failed: %s", exc)
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+    rows = []
+    for b in broadcasts:
+        pr = next((p for p in prs if b["id"] in p["body"]), None)
+        rows.append({
+            **b,
+            "pr_url": pr["url"] if pr else None,
+            "pr_state": ("merged" if pr["merged"] else pr["state"]) if pr else None,
+        })
+    return JSONResponse(rows)
 
 
 # Serve static assets (optional)

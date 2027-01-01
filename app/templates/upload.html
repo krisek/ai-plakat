@@ -60,7 +60,7 @@ Istentisztelet a Budavári Evangélikus Gyülekezetben.</textarea>
   <hr class="my-5">
 
   <h2 class="mb-3">Közvetítések</h2>
-  <div class="text-muted">Hamarosan: az elmúlt 2 hét és a közelgő közvetítések listája.</div>
+  <div id="yt-list" class="text-muted">Betöltés…</div>
 
 <script>
   // Default the date to the next Sunday 11:00 (local time).
@@ -95,6 +95,37 @@ Istentisztelet a Budavári Evangélikus Gyülekezetben.</textarea>
   }
   dtInput.addEventListener('change', lookup);
   lookup();
+  async function loadList() {
+    const el = document.getElementById('yt-list');
+    try {
+      const r = await fetch('/yt/list');
+      const rows = await r.json();
+      if (!r.ok) throw new Error(rows.error || r.statusText);
+      if (!rows.length) { el.textContent = 'Nincs közvetítés.'; return; }
+      const fmt = s => new Date(s).toLocaleString('hu-HU', {dateStyle: 'short', timeStyle: 'short'});
+      const tbl = document.createElement('table');
+      tbl.className = 'table table-sm align-middle';
+      tbl.innerHTML = '<thead><tr><th>Időpont</th><th>Cím</th><th>YouTube</th><th>PR</th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const b of rows) {
+        const tr = document.createElement('tr');
+        const pr = b.pr_url
+          ? `<a href="${b.pr_url}" target="_blank">${b.pr_state}</a>`
+          : '<span class="text-muted">nincs</span>';
+        tr.innerHTML = `<td>${fmt(b.start)}</td>`
+          + `<td></td>`
+          + `<td><a href="https://youtu.be/${b.id}" target="_blank"><code>${b.id}</code></a></td>`
+          + `<td>${pr}</td>`;
+        tr.children[1].textContent = b.title;
+        tb.appendChild(tr);
+      }
+      tbl.appendChild(tb);
+      el.replaceChildren(tbl);
+    } catch (e) {
+      el.textContent = 'Nem sikerült betölteni a listát: ' + e.message;
+    }
+  }
+  loadList();
 </script>
 </body>
 </html>
