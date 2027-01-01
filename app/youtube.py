@@ -64,9 +64,10 @@ def create_broadcast(title: str, description: str, start: datetime,
 
 
 def list_broadcasts(since: datetime) -> list[dict]:
-    """Channel broadcasts scheduled at or after *since*, oldest first.
+    """Channel broadcasts scheduled at or after *since*, newest first.
 
-    Returns dicts with id, title, start (ISO, UTC) and lifecycle status.
+    Returns dicts with id, title, start (ISO, UTC) and lifecycle status,
+    newest first.
     """
     yt = _service()
     items, token = [], None
@@ -89,5 +90,5 @@ def list_broadcasts(since: datetime) -> list[dict]:
         token = resp.get("nextPageToken")
         if not token:
             break
-    return sorted(items, key=lambda x: x["start"])
+    return sorted(items, key=lambda x: x["start"], reverse=True)
 
