@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plakat-description
+  namespace: budavar
+data:
+  description.txt: |
+    Kedves Testvérek!
+
+    Örömmel köszöntjük a közvetítést nézőket! Kérjük, írjátok meg a kommentekben, honnan csatlakoztok, és ha van imakérésetek, azt is osszátok meg velünk.
+
+    Istentisztelet a Budavári Evangélikus Gyülekezetben.
+
+    Szeretettel kérjük a közvetítés nézőit is, hogy akár egészen apró adományaikkal segítsék az egyházközség munkáját a <a href="https://budavar.lutheran.hu/perselypenz/kozvetites" target="_new">https://budavar.lutheran.hu/perselypenz/kozvetites</a> címen elérhető felületen.

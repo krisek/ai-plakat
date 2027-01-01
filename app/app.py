@@ -69,6 +69,20 @@ CONTENT_DIR.mkdir(parents=True, exist_ok=True)
 # ----------------------------------------------------------------------
 templates = Environment(loader=FileSystemLoader("templates"))
 
+def load_description() -> str:
+    """Default YouTube description, read from a ConfigMap-mounted file.
+
+    Edit the ConfigMap to change the text; no rebuild needed. Falls back to
+    an empty string if the file is not mounted.
+    """
+    path = Path(os.getenv("DESCRIPTION_FILE", "/config/description.txt"))
+    try:
+        return path.read_text(encoding="utf-8").strip() + "\n"
+    except OSError:
+        logger.warning("description file %s not readable", path)
+        return ""
+
+
 # ----------------------------------------------------------------------
 # Helper utilities (unchanged)
 # ----------------------------------------------------------------------
@@ -245,7 +259,7 @@ def call_openwebui_ai(image_path: Path) -> dict:
 def upload_page():
     """Render the upload form – the very first step of the wizard."""
     tmpl = templates.get_template("upload.html")
-    return HTMLResponse(content=tmpl.render())
+    return HTMLResponse(content=tmpl.render(description_default=load_description()))
 
 @app.post("/upload", response_class=HTMLResponse)
 async def upload(file: UploadFile = File(...)):
