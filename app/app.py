@@ -536,10 +536,15 @@ def yt_list():
     since = datetime.now(timezone.utc) - timedelta(days=14)
     try:
         broadcasts = youtube.list_broadcasts(since)
-        prs = list_pull_requests()
     except Exception as exc:
         logger.warning("yt list failed: %s", exc)
         return JSONResponse({"error": str(exc)}, status_code=502)
+    try:
+        prs = list_pull_requests()
+    except Exception as exc:
+        # Still show the broadcasts; the PR column just stays empty.
+        logger.warning("PR lookup failed: %s", exc)
+        prs = []
 
     rows = []
     for b in broadcasts:
